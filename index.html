@@ -685,6 +685,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
 .minor-box{border:1px solid #cdd0ef;background:#f6f7ff;border-radius:10px;padding:12px 14px;margin:14px 0}.minor-box h4{margin:0 0 6px;font-size:14px}.minor-note{font-size:12px;color:var(--ink-soft);margin:0 0 8px;display:block}
 .mh-add{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px}.mh-add input,.mh-add select{padding:7px;border:1px solid var(--line);border-radius:8px;width:auto;flex:0 0 auto}.mh-add input[type=text]{flex:1 1 150px;min-width:120px}.est-chk{display:flex;align-items:center;gap:6px;font-weight:600}.est-chk input{width:auto;margin:0}
 .mh-tbl{width:100%;border-collapse:collapse;font-size:12.5px}.mh-tbl th,.mh-tbl td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:top}
+.tr-doc{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:#fff}.tr-stage{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}button.est-chip{border:0;cursor:pointer;font-family:inherit}
 .mod-predicacion .cfg-blk{grid-column:1/-1;border:1px solid var(--line);border-radius:10px;padding:8px 12px 12px;margin:0}.mod-predicacion .cfg-blk legend{font-weight:700;padding:0 6px}.mod-predicacion .cfg-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end}.mod-predicacion .cfg-row .cfgGeo{justify-self:start}
 </style>
 <style>
@@ -2007,6 +2008,7 @@ img,video,canvas{max-width:100%}
        <button data-view="groupReport"><span class="icon">▦</span><span class="lbl">Informe por grupo y mes</span></button>
       <button data-view="publisherData"><span class="icon">▤</span><span class="lbl">Datos de Publicadores</span></button>
       <button data-view="estudios"><span class="icon">❖</span><span class="lbl">Estudios Progresivos</span></button>
+      <button data-view="traspasos"><span class="icon">⇄</span><span class="lbl">Traspaso de Publicador</span></button>
       <button data-view="cartas"><span class="icon">✉</span><span class="lbl">Cartas &amp; Anuncios</span></button>
       <button data-view="minutas" style="display:none"><span class="icon">☰</span><span class="lbl">Minutas Reunión de Ancianos</span></button>
     </nav>
@@ -6376,6 +6378,154 @@ function estForm(content,actions){
   };
 }
 
+/* =========================================================
+   TRASPASO DE PUBLICADOR (Secretaría) · repositorio de documentos
+   Colección Firestore "traspasos": t_<id> = caso, p_<fid>_<i> = partes del archivo (misma técnica que Contabilidad)
+   Acceso: administradores y colaboradores con el módulo Secretaría.
+   ========================================================= */
+const TR={list:[],ok:false,err:null,unsub:null,uid:'',q:'',f:'',sel:null,cont:null,act:null,busy:false};
+const TR_DOCS=[['carta','Carta de Presentación'],['tarjeta','Tarjeta de Publicador'],['consentimiento','Consentimiento de datos']];
+const TR_ETAPAS=['Pendiente','En revisión','Aprobado'];
+function trPuede(){ return isAdmin()||(!!CUR&&CUR.role==='colab'&&(!CUR.modules||CUR.modules.secretaria===true)); }
+function trId(){ return 'x'+Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
+function trTitular(c){ return c.tipo==='familia'?('Familia '+(c.apellido||'')).trim():(c.nombre||''); }
+function trWatch(){
+  const col=binCol('traspasos'); if(!col||!trPuede()) return;
+  const k=CUR&&CUR.id; if(TR.unsub&&TR.uid===k) return;
+  if(TR.unsub){ try{ TR.unsub(); }catch(_){} }
+  TR.uid=k; TR.ok=false; TR.err=null; TR.list=[];
+  TR.unsub=col.where('kind','==','caso').onSnapshot(s=>{ TR.list=s.docs.map(d=>d.data()); TR.ok=true; TR.err=null; trRefrescar(); },e=>{ TR.err=e; TR.ok=true; TR.list=[]; trRefrescar(); });
+}
+function trRefrescar(){
+  if(typeof VIEW==='undefined'||VIEW!=='traspasos'||!document.getElementById('trLista')) return;
+  trPintarLista();
+  if(TR.sel&&TR.sel!=='nuevo'){ if(!TR.list.some(x=>x.id===TR.sel)){ TR.sel=null; trForm(); } else { trPintarDocs(); trPintarEtapa(); } }
+}
+function trEstado(){
+  if(!binCol('traspasos')) return '<div class="empty">Traspaso de Publicador requiere la conexión con Firebase.</div>';
+  if(TR.err) return '<div class="empty">No se pudo cargar ('+escapeHtml(TR.err.code||'error')+'). Publique las reglas de Firestore actualizadas (colección «traspasos»).</div>';
+  if(!TR.ok) return '<div class="empty">Cargando…</div>';
+  return '';
+}
+function renderTraspasos(content,actions){
+  TR.cont=content; TR.act=actions;
+  if(!trPuede()){ actions.innerHTML=''; content.innerHTML='<div class="empty">Este módulo contiene documentos personales y solo está disponible para administradores y colaboradores de Secretaría.</div>'; return; }
+  trWatch();
+  actions.innerHTML=`<select id="trFiltro"><option value="">Todas las etapas</option>${TR_ETAPAS.map(e=>`<option ${TR.f===e?'selected':''}>${e}</option>`).join('')}</select><input id="trBuscar" class="top-search" placeholder="Buscar publicador, familia o congregación..." value="${escapeAttr(TR.q)}"><button class="btn" id="trNuevo" type="button">+ Nuevo traspaso</button>`;
+  document.getElementById('trFiltro').onchange=e=>{ TR.f=e.target.value; trPintarLista(); };
+  document.getElementById('trBuscar').oninput=e=>{ TR.q=e.target.value; trPintarLista(); };
+  document.getElementById('trNuevo').onclick=()=>{ TR.sel='nuevo'; trForm(); const f=document.getElementById('trForm'); if(f) f.scrollIntoView({behavior:'smooth'}); };
+  content.innerHTML='<div id="trForm"></div><div id="trLista"></div>';
+  trPintarLista(); trForm();
+}
+function trChipDocs(c){
+  return TR_DOCS.map(([k,l])=>{ const a=c.archivos&&c.archivos[k]; return a?`<button type="button" class="est-chip ok" data-ro-ok data-trver="${escapeAttr(c.id)}|${k}" title="Abrir ${escapeAttr(l)}">✓ ${escapeHtml(l)}</button>`:`<span class="est-chip media">Falta: ${escapeHtml(l)}</span>`; }).join('');
+}
+function trBadge(e){ const cls=e==='Aprobado'?'ok':e==='En revisión'?'menor':'media'; return `<span class="est-chip ${cls}">${escapeHtml(e||'Pendiente')}</span>`; }
+function trPintarLista(){
+  const box=document.getElementById('trLista'); if(!box) return;
+  const est=trEstado(); if(est){ box.innerHTML=est; return; }
+  const q=ctNorm(TR.q), todos=TR.list;
+  const lista=todos.filter(c=>(!TR.f||c.etapa===TR.f)&&(!q||ctNorm(trTitular(c)+' '+(c.congregacion||'')+' '+(c.integrantes||[]).join(' ')).includes(q))).sort((a,b)=>String(b.creado||'').localeCompare(String(a.creado||'')));
+  const n=e=>todos.filter(c=>(c.etapa||'Pendiente')===e).length;
+  box.innerHTML=`<div class="est-tiles">${TR_ETAPAS.map(e=>`<div class="est-tile"><b>${n(e)}</b><span>${e}</span></div>`).join('')}<div class="est-tile"><b>${todos.length}</b><span>Total de traspasos</span></div></div>
+  <div class="card"><h2>Traspaso de Publicador<small>${lista.length} de ${todos.length}</small></h2><div class="publisher-data-scroll"><table class="publisher-data-table"><thead><tr><th>Publicador / Familia</th><th>Tipo</th><th>Congregación a la que va</th><th>Documentos</th><th>Etapa</th><th></th></tr></thead><tbody>${lista.map(c=>`<tr><td class="l"><strong>${escapeHtml(trTitular(c))}</strong>${c.tipo==='familia'&&(c.integrantes||[]).length?'<br><small>'+escapeHtml(c.integrantes.join(', '))+'</small>':''}</td><td>${c.tipo==='familia'?'Familia · '+(c.numIntegrantes||(c.integrantes||[]).length)+' integrantes':'Individual'}</td><td>${escapeHtml(c.congregacion||'')}</td><td class="l">${trChipDocs(c)}</td><td>${trBadge(c.etapa)}<div class="mh-add">${(c.etapa||'Pendiente')==='Pendiente'?`<button type="button" class="small-btn" data-tretapa="${escapeAttr(c.id)}|En revisión">Pasar a revisión</button>`:''}${(c.etapa||'Pendiente')!=='Aprobado'?`<button type="button" class="small-btn" data-tretapa="${escapeAttr(c.id)}|Aprobado">Aprobar</button>`:''}</div></td><td><button type="button" class="small-btn" data-ro-ok data-tredit="${escapeAttr(c.id)}">Abrir</button></td></tr>`).join('')||'<tr><td colspan="6"><div class="empty">No hay traspasos'+(todos.length?' con ese filtro':' registrados')+'.</div></td></tr>'}</tbody></table></div></div>`;
+  box.querySelectorAll('[data-tredit]').forEach(b=>b.onclick=()=>{ TR.sel=b.dataset.tredit; trForm(); const f=document.getElementById('trForm'); if(f) f.scrollIntoView({behavior:'smooth'}); });
+  box.querySelectorAll('[data-trver]').forEach(b=>b.onclick=()=>{ const [id,k]=b.dataset.trver.split('|'); trVer(id,k); });
+  box.querySelectorAll('[data-tretapa]').forEach(b=>b.onclick=()=>{ const [id,e]=b.dataset.tretapa.split('|'); trEtapa(id,e); });
+}
+function trForm(){
+  const box=document.getElementById('trForm'); if(!box) return;
+  if(!TR.sel){ box.innerHTML=''; return; }
+  const nuevo=TR.sel==='nuevo', c=nuevo?{tipo:'individual',integrantes:[]}:TR.list.find(x=>x.id===TR.sel);
+  if(!c){ TR.sel=null; box.innerHTML=''; return; }
+  const fam=c.tipo==='familia';
+  box.innerHTML=`<div class="card"><h2>${nuevo?'Nuevo traspaso':escapeHtml(trTitular(c))}<small>${nuevo?'Complete los datos y pulse Guardar; luego podrá subir los 3 documentos':'Congregación: '+escapeHtml(c.congregacion||'')}</small></h2>
+  <div class="grid3"><div class="field"><label>¿Pertenece a un grupo de familia?</label><select id="trFam"><option ${fam?'':'selected'}>No</option><option ${fam?'selected':''}>Sí</option></select></div><div class="field" id="trCongW"><label>Congregación a la que va *</label><input id="trCong" maxlength="120" value="${escapeAttr(c.congregacion||'')}"></div></div>
+  <div id="trIndW" style="${fam?'display:none':''}"><div class="field"><label>Nombre del publicador *</label><input id="trNom" maxlength="120" value="${escapeAttr(c.nombre||'')}"></div></div>
+  <div id="trFamW" style="${fam?'':'display:none'}"><div class="grid3"><div class="field"><label>Apellido de la familia *</label><input id="trApe" maxlength="80" value="${escapeAttr(c.apellido||'')}"></div><div class="field"><label>Número de integrantes *</label><input type="number" min="1" max="20" id="trNum" value="${Number(c.numIntegrantes)||(c.integrantes||[]).length||''}"></div></div><div id="trKids" class="grid3"></div></div>
+  <div class="actions"><button class="btn secondary" id="trCancel" type="button">Cerrar</button>${nuevo?'':'<button class="btn danger" id="trDel" type="button">Eliminar traspaso</button>'}<button class="btn" id="trSave" type="button">${nuevo?'Guardar':'Guardar cambios'}</button></div>
+  ${nuevo?'':`<h3 class="est-h">Etapa del traspaso</h3><div id="trEtapa"></div><h3 class="est-h">Documentos <small>(se suben de a uno; cada archivo queda atado a la congregación)</small></h3><div id="trDocs"></div>`}</div>`;
+  const g=id=>document.getElementById(id), kidsPrev=(c.integrantes||[]).slice();
+  const pintaKids=()=>{ const n=Math.max(0,Math.min(20,Number(g('trNum').value)||0)); const cur=[...document.querySelectorAll('#trKids input')].map(i=>i.value); const base=cur.length?cur:kidsPrev; g('trKids').innerHTML=Array.from({length:n},(_,i)=>`<div class="field"><label>Integrante ${i+1}</label><input data-kid="${i}" maxlength="120" value="${escapeAttr(base[i]||'')}"></div>`).join(''); };
+  g('trFam').onchange=()=>{ const f=g('trFam').value==='Sí'; g('trFamW').style.display=f?'':'none'; g('trIndW').style.display=f?'none':''; if(f)pintaKids(); };
+  g('trNum').addEventListener('input',pintaKids); if(fam) pintaKids();
+  g('trCancel').onclick=()=>{ TR.sel=null; trForm(); };
+  g('trSave').onclick=trGuardar;
+  if(g('trDel')) g('trDel').onclick=()=>trEliminar(c.id);
+  if(!nuevo){ trPintarEtapa(); trPintarDocs(); }
+}
+async function trGuardar(){
+  if(TR.busy) return; const col=binCol('traspasos'); if(!col){ showToast('Sin conexión con Firebase'); return; }
+  const v=id=>document.getElementById(id).value.trim(), fam=v('trFam')==='Sí', cong=v('trCong');
+  if(!cong){ showToast('Escriba la congregación a la que va'); return; }
+  let apellido='',nombre='',integrantes=[],num=0;
+  if(fam){ apellido=v('trApe'); num=Math.max(0,Math.min(20,Number(v('trNum'))||0)); integrantes=[...document.querySelectorAll('#trKids input')].map(i=>i.value.trim());
+    if(!apellido){ showToast('Escriba el apellido de la familia'); return; } if(num<1){ showToast('Indique el número de integrantes'); return; } if(integrantes.length!==num||integrantes.some(x=>!x)){ showToast('Escriba el nombre de cada integrante'); return; } }
+  else{ nombre=v('trNom'); if(!nombre){ showToast('Escriba el nombre del publicador'); return; } }
+  const nuevo=TR.sel==='nuevo', iso=new Date().toISOString(), por=(CUR&&CUR.name)||'';
+  const prev=nuevo?null:TR.list.find(x=>x.id===TR.sel); if(!nuevo&&!prev) return;
+  const rec=Object.assign({},prev||{kind:'caso',id:trId(),creado:iso,creadoPor:por,etapa:'Pendiente',etapaFecha:iso,historial:[{etapa:'Pendiente',fecha:iso,por}],archivos:{}},{tipo:fam?'familia':'individual',apellido,nombre,integrantes,numIntegrantes:fam?num:0,congregacion:cong,actualizado:iso,actualizadoPor:por});
+  const tit=trTitular(rec); const arch=JSON.parse(JSON.stringify(rec.archivos||{})); Object.keys(arch).forEach(k=>{ arch[k].congregacion=cong; arch[k].titular=tit; }); rec.archivos=arch;
+  TR.busy=true;
+  try{ await col.doc('t_'+rec.id).set(rec); const ix=TR.list.findIndex(x=>x.id===rec.id); if(ix>=0)TR.list[ix]=rec; else TR.list.push(rec); TR.sel=rec.id; showToast(nuevo?'Traspaso creado: ahora suba los documentos':'Cambios guardados'); }
+  catch(e){ console.error(e); showToast(e&&e.code==='permission-denied'?'Sin permiso: publique las reglas de Firestore actualizadas':'No se pudo guardar'); }
+  TR.busy=false; trRefrescar(); trForm();
+}
+function trPintarEtapa(){
+  const b=document.getElementById('trEtapa'); if(!b) return; const c=TR.list.find(x=>x.id===TR.sel); if(!c) return;
+  const et=c.etapa||'Pendiente', h=(c.historial||[]).slice().reverse();
+  b.innerHTML=`<div class="mh-add" style="margin-top:0"><span style="font-weight:700">Etapa actual:</span> ${trBadge(et)}</div><div class="tr-stage">${TR_ETAPAS.map(e=>`<button type="button" class="btn ${e===et?'':'secondary'}" data-tretapa2="${e}">${e==='Pendiente'?'Pendiente':e==='En revisión'?'En revisión':'Aprobado'}</button>`).join('')}</div>${h.length?`<table class="mh-tbl" style="margin-top:8px"><thead><tr><th>Fecha</th><th>Etapa</th><th>Registró</th></tr></thead><tbody>${h.map(x=>`<tr><td>${escapeHtml(mhFecha(String(x.fecha||'').slice(0,10)))}</td><td>${escapeHtml(x.etapa)}</td><td>${escapeHtml(x.por||'')}</td></tr>`).join('')}</tbody></table>`:''}`;
+  b.querySelectorAll('[data-tretapa2]').forEach(x=>x.onclick=()=>trEtapa(c.id,x.dataset.tretapa2));
+}
+async function trEtapa(id,et){
+  const col=binCol('traspasos'), c=TR.list.find(x=>x.id===id); if(!col||!c||!trPuede()||(c.etapa||'Pendiente')===et) return;
+  if(et==='Aprobado'){ const falta=TR_DOCS.filter(([k])=>!(c.archivos&&c.archivos[k])).map(x=>x[1]); if(falta.length&&!confirm('Faltan documentos: '+falta.join(', ')+'.\n¿Aprobar de todos modos?')) return; }
+  const iso=new Date().toISOString(), hist=(c.historial||[]).concat({etapa:et,fecha:iso,por:(CUR&&CUR.name)||''});
+  try{ await col.doc('t_'+id).update({etapa:et,etapaFecha:iso,historial:hist}); showToast('Etapa: '+et); }
+  catch(e){ console.error(e); showToast('No se pudo cambiar la etapa'); }
+}
+function trPintarDocs(){
+  const b=document.getElementById('trDocs'); if(!b) return; const c=TR.list.find(x=>x.id===TR.sel); if(!c) return;
+  b.innerHTML=TR_DOCS.map(([k,l])=>{ const a=c.archivos&&c.archivos[k];
+    return `<div class="tr-doc"><div style="flex:1;min-width:200px"><b>${l}</b><br>${a?`<small>${escapeHtml(a.archivo)} · ${binSize(a.size)} · subido el ${escapeHtml(mhFecha(String(a.fecha||'').slice(0,10)))} por ${escapeHtml(a.por||'')}<br>Atado a: <b>${escapeHtml(a.titular||'')}</b> → ${escapeHtml(a.congregacion||'')}</small>`:'<small class="hint">Sin archivo</small>'}</div>${a?`<button type="button" class="small-btn" data-ro-ok data-trv="${k}">Ver</button>`:''}<input type="file" id="trF_${k}" accept="application/pdf,.pdf,image/*" style="max-width:230px"><button type="button" class="btn secondary" data-trsub="${k}">${a?'Reemplazar':'Subir'}</button>${a?`<button type="button" class="small-btn danger" data-trquitar="${k}">Quitar</button>`:''}</div>`; }).join('');
+  b.querySelectorAll('[data-trv]').forEach(x=>x.onclick=()=>trVer(c.id,x.dataset.trv));
+  b.querySelectorAll('[data-trsub]').forEach(x=>x.onclick=()=>trSubirDoc(x.dataset.trsub));
+  b.querySelectorAll('[data-trquitar]').forEach(x=>x.onclick=()=>trQuitarDoc(x.dataset.trquitar));
+}
+async function trSubirDoc(k){
+  const col=binCol('traspasos'), c=TR.list.find(x=>x.id===TR.sel); if(!col||!c||!trPuede()||TR.busy) return;
+  const inp=document.getElementById('trF_'+k), f=inp&&inp.files[0]; if(!f){ showToast('Seleccione un archivo'); return; }
+  if(!/\.(pdf|png|jpe?g)$/i.test(f.name)&&!/^(application\/pdf|image\/)/.test(f.type)){ showToast('Suba un PDF o una imagen'); return; }
+  if(f.size>BIN_MAX){ showToast('El archivo supera los 5 MB'); return; }
+  TR.busy=true; showToast('Subiendo…');
+  const fid=trId(), prev=c.archivos&&c.archivos[k];
+  try{
+    const n=await binSubir('traspasos',fid,f);
+    await col.doc('t_'+c.id).update({['archivos.'+k]:{tipo:k,fid,n,archivo:f.name,size:f.size,fecha:new Date().toISOString(),por:(CUR&&CUR.name)||'',congregacion:c.congregacion||'',titular:trTitular(c)}});
+    if(prev) await binPartes('traspasos',prev.fid,prev.n);
+    showToast('Documento guardado');
+  }catch(e){ console.error(e); showToast(e&&e.code==='permission-denied'?'Sin permiso: publique las reglas de Firestore actualizadas':'No se pudo subir el archivo'); }
+  TR.busy=false;
+}
+async function trQuitarDoc(k){
+  const col=binCol('traspasos'), c=TR.list.find(x=>x.id===TR.sel), a=c&&c.archivos&&c.archivos[k]; if(!col||!a||!trPuede()) return;
+  if(!confirm('¿Quitar «'+a.archivo+'»?')) return;
+  try{ await col.doc('t_'+c.id).update({['archivos.'+k]:firebase.firestore.FieldValue.delete()}); await binPartes('traspasos',a.fid,a.n); showToast('Documento quitado'); }
+  catch(e){ console.error(e); showToast('No se pudo quitar el documento'); }
+}
+async function trVer(id,k){
+  const c=TR.list.find(x=>x.id===id), a=c&&c.archivos&&c.archivos[k]; if(!a) return;
+  showToast('Abriendo documento…');
+  try{ const blob=await binBlob('traspasos',a); binAbrir((TR_DOCS.find(x=>x[0]===k)||[])[1]+' · '+trTitular(c)+' → '+(c.congregacion||''),blob,a.archivo,true); }
+  catch(e){ console.error(e); showToast('No se pudo abrir el documento'); }
+}
+function trEliminar(id){
+  const c=TR.list.find(x=>x.id===id); if(!c||!trPuede()) return;
+  if(!confirm('¿Eliminar el traspaso de '+trTitular(c)+' y todos sus documentos? No se puede deshacer.')) return;
+  (async()=>{ const col=binCol('traspasos'); try{ for(const k of Object.keys(c.archivos||{})){ await binPartes('traspasos',c.archivos[k].fid,c.archivos[k].n); } await col.doc('t_'+id).delete(); TR.sel=null; showToast('Traspaso eliminado'); trForm(); }catch(e){ console.error(e); showToast('No se pudo eliminar'); } })();
+}
+
 /* ===== CONFORMACIÓN DE GRUPOS · ARREGLOS DE PREDICACIÓN · MAPAS POR GRUPO ===== */
 const GPST={edit:false};
 function gpD(){ if(!DATA.gruposPred||!Array.isArray(DATA.gruposPred.grupos)) DATA.gruposPred=JSON.parse(JSON.stringify(GP_SEED)); return DATA.gruposPred; }
@@ -6664,6 +6814,7 @@ function render(){
   else if(VIEW==='publishers'){ title.textContent='Publicadores'; meta.textContent='Registro del publicador por persona'; renderPublishers(content, actions); }
   else if(VIEW==='record'){ title.textContent='Registro del publicador'; meta.textContent = SELECTED_PUB ? pubName(getPub(SELECTED_PUB)) : ''; renderRecord(content, actions); }
   else if(VIEW==='groupReport'){ title.textContent='Informe por grupo y mes'; meta.textContent='Detalle mensual del grupo de predicación'; renderGroupReport(content, actions); }
+  else if(VIEW==='traspasos'){ title.textContent='Traspaso de Publicador'; meta.textContent='Carta de presentación, tarjeta y consentimiento de datos'; renderTraspasos(content, actions); }
   else if(VIEW==='estudios'){ title.textContent='Estudios Progresivos'; meta.textContent=READONLY?'Consulta (solo lectura)':'Personas con asignaciones en la Escuela de Vida y Ministerio que aún no son publicadores no bautizados'; renderEstudios(content, actions); }
   else if(VIEW==='publisherData'){ title.textContent='Datos de Publicadores'; meta.textContent='Información general de los publicadores por grupo de predicación'; renderPublisherData(content, actions); }
   else if(VIEW==='congregation'){ title.textContent='Resumen de la congregación'; meta.textContent='Totales mensuales por categoría'; renderCongregation(content, actions); }
@@ -7896,7 +8047,7 @@ function isAdmin(){ return !!CUR && CUR.role==='admin'; }
 function isLector(){ return !!CUR && CUR.role==='lector'; }
 /* ---------- módulos y permisos de colaborador ---------- */
 const MODULES=[['secretaria','Secretaría'],['territorios','Territorios'],['discursos','Discursos Públicos'],['predicacion','Predicación Pública'],['contabilidad','Contabilidad (cargar datos y ver Auditoría)'],['vidaministerio','Vida y Ministerio (cargar PDF)'],['limpieza','Limpieza & Asistencia (supervisor)'],['minutas','Minutas Reunión de Ancianos'],['privilegios','Programa de Privilegios (modificar, puntaje y reglas)'],['auditoria','Auditoría Contabilidad (auditor temporal, máx. 1 mes)']];
-const MODULE_OF_VIEW={estudios:'secretaria',eventos:'secretaria',tablero:'secretaria',bitacora:'secretaria',asistExt:'secretaria',organigrama:'secretaria',anuncios:'secretaria',gruposPred:'territorios',arreglosPred:'territorios',privilegios:'secretaria',limpieza:'secretaria',limpgeneral:'secretaria',limpprofunda:'secretaria',limphosp:'secretaria',minutas:'minutas',contabilidad:'contabilidad',auditoria:'auditoria',vidaministerio:'secretaria',actividades:'secretaria',cartas:'secretaria',panel:'secretaria',congregation:'secretaria',attendance:'secretaria',attReports:'secretaria',publishers:'secretaria',record:'secretaria',groupReport:'secretaria',publisherData:'secretaria',territories:'territorios',territoryRegister:'territorios',noTouch:'territorios',discursos:'discursos',predicacion:'predicacion'};
+const MODULE_OF_VIEW={traspasos:'secretaria',estudios:'secretaria',eventos:'secretaria',tablero:'secretaria',bitacora:'secretaria',asistExt:'secretaria',organigrama:'secretaria',anuncios:'secretaria',gruposPred:'territorios',arreglosPred:'territorios',privilegios:'secretaria',limpieza:'secretaria',limpgeneral:'secretaria',limpprofunda:'secretaria',limphosp:'secretaria',minutas:'minutas',contabilidad:'contabilidad',auditoria:'auditoria',vidaministerio:'secretaria',actividades:'secretaria',cartas:'secretaria',panel:'secretaria',congregation:'secretaria',attendance:'secretaria',attReports:'secretaria',publishers:'secretaria',record:'secretaria',groupReport:'secretaria',publisherData:'secretaria',territories:'territorios',territoryRegister:'territorios',noTouch:'territorios',discursos:'discursos',predicacion:'predicacion'};
 /* Solo lectura según rol, módulo de la vista actual y permisos del colaborador.
    Colaborador sin campo "modules" (cuentas anteriores): conserva edición en todo. */
 function computeReadOnly(view){
@@ -7906,6 +8057,7 @@ function computeReadOnly(view){
   if(view==='vidaministerio') return !canVym();
   if(view==='limpieza'||view==='limpgeneral'||view==='limpprofunda'||view==='limphosp') return !canLimp();
   if(view==='minutas') return !canMin();
+  if(view==='traspasos') return !trPuede();
   if(view==='privilegios') return !canPrv();
   if(view==='organigrama'||view==='asistExt'||view==='bitacora'||view==='eventos') return !isAdmin();
   if(CUR.role==='lector') return true;
