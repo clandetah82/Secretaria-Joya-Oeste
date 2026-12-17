@@ -6384,7 +6384,8 @@ function estForm(content,actions){
    Acceso: administradores y colaboradores con el módulo Secretaría.
    ========================================================= */
 const TR={tab:'traspasos',nom:[],nsel:null,nq:'',unsub2:null,list:[],ok:false,err:null,unsub:null,uid:'',q:'',f:'',sel:null,cont:null,act:null,busy:false};
-const TR_DOCS=[['carta','Carta de Presentación'],['tarjeta','Tarjeta de Publicador'],['consentimiento','Consentimiento de datos']];
+const TR_DOCS=[['carta','Carta de Presentación'],['tarjeta','Tarjeta de Publicador'],['consentimiento','Consentimiento de datos'],['nombramiento','Nombramiento']];
+const TR_OPC={nombramiento:1}; /* opcional: no bloquea la aprobación */
 const TR_ETAPAS=['Pendiente','En revisión','Aprobado'];
 function trPuede(){ return isAdmin()||(!!CUR&&CUR.role==='colab'&&(!CUR.modules||CUR.modules.secretaria===true)); }
 function trId(){ return 'x'+Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
@@ -6427,7 +6428,7 @@ function renderTraspasos(content,actions){
   trPintarLista(); trForm();
 }
 function trChipDocs(c){
-  return TR_DOCS.map(([k,l])=>{ const a=c.archivos&&c.archivos[k]; return a?`<button type="button" class="est-chip ok" data-ro-ok data-trver="${escapeAttr(c.id)}|${k}" title="Abrir ${escapeAttr(l)}">✓ ${escapeHtml(l)}${a.convertido?' (PDF)':''}</button>`:`<span class="est-chip media">Falta: ${escapeHtml(l)}</span>`; }).join('');
+  return TR_DOCS.map(([k,l])=>{ const a=c.archivos&&c.archivos[k]; return a?`<button type="button" class="est-chip ok" data-ro-ok data-trver="${escapeAttr(c.id)}|${k}" title="Abrir ${escapeAttr(l)}">✓ ${escapeHtml(l)}${a.convertido?' (PDF)':''}</button>`:(TR_OPC[k]?'':`<span class="est-chip media">Falta: ${escapeHtml(l)}</span>`); }).join('');
 }
 function trBadge(e){ const cls=e==='Aprobado'?'ok':e==='En revisión'?'menor':'media'; return `<span class="est-chip ${cls}">${escapeHtml(e||'Pendiente')}</span>`; }
 function trPintarLista(){
@@ -6501,7 +6502,7 @@ async function trAPdf(blob,nombre){
 }
 async function trEtapa(id,et){
   const col=binCol('traspasos'), c=TR.list.find(x=>x.id===id); if(!col||!c||!trPuede()||(c.etapa||'Pendiente')===et||TR.busy) return;
-  if(et==='Aprobado'){ const falta=TR_DOCS.filter(([k])=>!(c.archivos&&c.archivos[k])).map(x=>x[1]); if(falta.length&&!confirm('Faltan documentos: '+falta.join(', ')+'.\n¿Aprobar de todos modos?')) return; }
+  if(et==='Aprobado'){ const falta=TR_DOCS.filter(([k])=>!TR_OPC[k]&&!(c.archivos&&c.archivos[k])).map(x=>x[1]); if(falta.length&&!confirm('Faltan documentos: '+falta.join(', ')+'.\n¿Aprobar de todos modos?')) return; }
   const iso=new Date().toISOString(), hist=(c.historial||[]).concat({etapa:et,fecha:iso,por:(CUR&&CUR.name)||''});
   const upd={etapa:et,etapaFecha:iso,historial:hist}, viejos=[], nuevos=[];
   TR.busy=true;
@@ -6529,7 +6530,7 @@ function trPintarDocs(){
   const b=document.getElementById('trDocs'); if(!b) return; const c=TR.list.find(x=>x.id===TR.sel); if(!c) return;
   const apr=c.etapa==='Aprobado';
   b.innerHTML=(apr?'<div class="hint" style="margin-bottom:8px">✔ Traspaso aprobado: los documentos de Word o Excel se convirtieron a PDF y quedaron bloqueados. Para volver a editarlos, cambie la etapa a «En revisión».</div>':'<div class="hint" style="margin-bottom:8px">Mientras el traspaso no esté aprobado puede subir Word (.docx) o Excel (.xlsx), descargarlos, corregirlos y volver a subirlos. Al pulsar <b>Aprobado</b> se convierten a PDF.</div>')+TR_DOCS.map(([k,l])=>{ const a=c.archivos&&c.archivos[k];
-    return `<div class="tr-doc"><div style="flex:1;min-width:200px"><b>${l}</b>${a&&a.convertido?' <span class="est-chip ok">PDF aprobado</span>':trEditable(a)?' <span class="est-chip media">Editable</span>':''}<br>${a?`<small>${escapeHtml(a.archivo)} · ${binSize(a.size)} · subido el ${escapeHtml(mhFecha(String(a.fecha||'').slice(0,10)))} por ${escapeHtml(a.por||'')}<br>Atado a: <b>${escapeHtml(a.titular||'')}</b> → ${escapeHtml(a.congregacion||'')}</small>`:'<small class="hint">Sin archivo</small>'}</div>${a?`<button type="button" class="small-btn" data-ro-ok data-trv="${k}">${/pdf|image/.test(binMime(a.archivo))?'Ver':'Descargar'}</button>`:''}${a&&/pdf|image/.test(binMime(a.archivo))?`<button type="button" class="small-btn" data-ro-ok data-trdl="${k}">Descargar</button>`:''}${apr?'':`<input type="file" id="trF_${k}" accept="${TR_ACEPTA}" style="max-width:230px"><button type="button" class="btn secondary" data-trsub="${k}">${a?'Reemplazar':'Subir'}</button>${a?`<button type="button" class="small-btn danger" data-trquitar="${k}">Quitar</button>`:''}`}</div>`; }).join('');
+    return `<div class="tr-doc"><div style="flex:1;min-width:200px"><b>${l}</b>${TR_OPC[k]?' <small class="hint">(opcional)</small>':''}${a&&a.convertido?' <span class="est-chip ok">PDF aprobado</span>':trEditable(a)?' <span class="est-chip media">Editable</span>':''}<br>${a?`<small>${escapeHtml(a.archivo)} · ${binSize(a.size)} · subido el ${escapeHtml(mhFecha(String(a.fecha||'').slice(0,10)))} por ${escapeHtml(a.por||'')}<br>Atado a: <b>${escapeHtml(a.titular||'')}</b> → ${escapeHtml(a.congregacion||'')}</small>`:'<small class="hint">Sin archivo</small>'}</div>${a?`<button type="button" class="small-btn" data-ro-ok data-trv="${k}">${/pdf|image/.test(binMime(a.archivo))?'Ver':'Descargar'}</button>`:''}${a&&/pdf|image/.test(binMime(a.archivo))?`<button type="button" class="small-btn" data-ro-ok data-trdl="${k}">Descargar</button>`:''}${apr?'':`<input type="file" id="trF_${k}" accept="${TR_ACEPTA}" style="max-width:230px"><button type="button" class="btn secondary" data-trsub="${k}">${a?'Reemplazar':'Subir'}</button>${a?`<button type="button" class="small-btn danger" data-trquitar="${k}">Quitar</button>`:''}`}</div>`; }).join('');
   b.querySelectorAll('[data-trv]').forEach(x=>x.onclick=()=>trVer(c.id,x.dataset.trv));
   b.querySelectorAll('[data-trdl]').forEach(x=>x.onclick=()=>trVer(c.id,x.dataset.trdl,true));
   b.querySelectorAll('[data-trsub]').forEach(x=>x.onclick=()=>trSubirDoc(x.dataset.trsub));
