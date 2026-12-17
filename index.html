@@ -685,7 +685,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
 .minor-box{border:1px solid #cdd0ef;background:#f6f7ff;border-radius:10px;padding:12px 14px;margin:14px 0}.minor-box h4{margin:0 0 6px;font-size:14px}.minor-note{font-size:12px;color:var(--ink-soft);margin:0 0 8px;display:block}
 .mh-add{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px}.mh-add input,.mh-add select{padding:7px;border:1px solid var(--line);border-radius:8px;width:auto;flex:0 0 auto}.mh-add input[type=text]{flex:1 1 150px;min-width:120px}.est-chk{display:flex;align-items:center;gap:6px;font-weight:600}.est-chk input{width:auto;margin:0}
 .mh-tbl{width:100%;border-collapse:collapse;font-size:12.5px}.mh-tbl th,.mh-tbl td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:top}
-.tr-doc{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:#fff}.tr-stage{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}button.est-chip{border:0;cursor:pointer;font-family:inherit}
+.tr-doc{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:#fff}.tr-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.tr-stage{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}button.est-chip{border:0;cursor:pointer;font-family:inherit}
 .mod-predicacion .cfg-blk{grid-column:1/-1;border:1px solid var(--line);border-radius:10px;padding:8px 12px 12px;margin:0}.mod-predicacion .cfg-blk legend{font-weight:700;padding:0 6px}.mod-predicacion .cfg-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end}.mod-predicacion .cfg-row .cfgGeo{justify-self:start}
 </style>
 <style>
@@ -6383,7 +6383,7 @@ function estForm(content,actions){
    Colección Firestore "traspasos": t_<id> = caso, p_<fid>_<i> = partes del archivo (misma técnica que Contabilidad)
    Acceso: administradores y colaboradores con el módulo Secretaría.
    ========================================================= */
-const TR={list:[],ok:false,err:null,unsub:null,uid:'',q:'',f:'',sel:null,cont:null,act:null,busy:false};
+const TR={tab:'traspasos',nom:[],nsel:null,nq:'',unsub2:null,list:[],ok:false,err:null,unsub:null,uid:'',q:'',f:'',sel:null,cont:null,act:null,busy:false};
 const TR_DOCS=[['carta','Carta de Presentación'],['tarjeta','Tarjeta de Publicador'],['consentimiento','Consentimiento de datos']];
 const TR_ETAPAS=['Pendiente','En revisión','Aprobado'];
 function trPuede(){ return isAdmin()||(!!CUR&&CUR.role==='colab'&&(!CUR.modules||CUR.modules.secretaria===true)); }
@@ -6393,11 +6393,15 @@ function trWatch(){
   const col=binCol('traspasos'); if(!col||!trPuede()) return;
   const k=CUR&&CUR.id; if(TR.unsub&&TR.uid===k) return;
   if(TR.unsub){ try{ TR.unsub(); }catch(_){} }
-  TR.uid=k; TR.ok=false; TR.err=null; TR.list=[];
+  if(TR.unsub2){ try{ TR.unsub2(); }catch(_){} }
+  TR.uid=k; TR.ok=false; TR.err=null; TR.list=[]; TR.nom=[];
+  TR.unsub2=col.where('kind','==','nombramiento').onSnapshot(s=>{ TR.nom=s.docs.map(d=>d.data()); trRefrescar(); },()=>{});
   TR.unsub=col.where('kind','==','caso').onSnapshot(s=>{ TR.list=s.docs.map(d=>d.data()); TR.ok=true; TR.err=null; trRefrescar(); },e=>{ TR.err=e; TR.ok=true; TR.list=[]; trRefrescar(); });
 }
 function trRefrescar(){
-  if(typeof VIEW==='undefined'||VIEW!=='traspasos'||!document.getElementById('trLista')) return;
+  if(typeof VIEW==='undefined'||VIEW!=='traspasos') return;
+  if(TR.tab==='nombramientos'){ if(document.getElementById('nrLista')){ nrPintarLista(); if(TR.nsel&&TR.nsel!=='nuevo'&&!TR.nom.some(x=>x.id===TR.nsel)){ TR.nsel=null; nrForm(); } else if(TR.nsel&&TR.nsel!=='nuevo') nrPintarArchivo(); } return; }
+  if(!document.getElementById('trLista')) return;
   trPintarLista();
   if(TR.sel&&TR.sel!=='nuevo'){ if(!TR.list.some(x=>x.id===TR.sel)){ TR.sel=null; trForm(); } else { trPintarDocs(); trPintarEtapa(); } }
 }
@@ -6411,15 +6415,19 @@ function renderTraspasos(content,actions){
   TR.cont=content; TR.act=actions;
   if(!trPuede()){ actions.innerHTML=''; content.innerHTML='<div class="empty">Este módulo contiene documentos personales y solo está disponible para administradores y colaboradores de Secretaría.</div>'; return; }
   trWatch();
+  content.innerHTML=`<div class="tr-tabs"><button type="button" class="btn ${TR.tab==='traspasos'?'':'secondary'}" data-trtab="traspasos">Traspasos de publicadores</button><button type="button" class="btn ${TR.tab==='nombramientos'?'':'secondary'}" data-trtab="nombramientos">Repositorio de nombramientos</button></div><div id="trBody"></div>`;
+  content.querySelectorAll('[data-trtab]').forEach(b=>b.onclick=()=>{ TR.tab=b.dataset.trtab; TR.sel=null; TR.nsel=null; renderTraspasos(content,actions); });
+  const body=content.querySelector('#trBody');
+  if(TR.tab==='nombramientos'){ nrRender(body,actions); return; }
   actions.innerHTML=`<select id="trFiltro"><option value="">Todas las etapas</option>${TR_ETAPAS.map(e=>`<option ${TR.f===e?'selected':''}>${e}</option>`).join('')}</select><input id="trBuscar" class="top-search" placeholder="Buscar publicador, familia o congregación..." value="${escapeAttr(TR.q)}"><button class="btn" id="trNuevo" type="button">+ Nuevo traspaso</button>`;
   document.getElementById('trFiltro').onchange=e=>{ TR.f=e.target.value; trPintarLista(); };
   document.getElementById('trBuscar').oninput=e=>{ TR.q=e.target.value; trPintarLista(); };
   document.getElementById('trNuevo').onclick=()=>{ TR.sel='nuevo'; trForm(); const f=document.getElementById('trForm'); if(f) f.scrollIntoView({behavior:'smooth'}); };
-  content.innerHTML='<div id="trForm"></div><div id="trLista"></div>';
+  body.innerHTML='<div id="trForm"></div><div id="trLista"></div>';
   trPintarLista(); trForm();
 }
 function trChipDocs(c){
-  return TR_DOCS.map(([k,l])=>{ const a=c.archivos&&c.archivos[k]; return a?`<button type="button" class="est-chip ok" data-ro-ok data-trver="${escapeAttr(c.id)}|${k}" title="Abrir ${escapeAttr(l)}">✓ ${escapeHtml(l)}</button>`:`<span class="est-chip media">Falta: ${escapeHtml(l)}</span>`; }).join('');
+  return TR_DOCS.map(([k,l])=>{ const a=c.archivos&&c.archivos[k]; return a?`<button type="button" class="est-chip ok" data-ro-ok data-trver="${escapeAttr(c.id)}|${k}" title="Abrir ${escapeAttr(l)}">✓ ${escapeHtml(l)}${a.convertido?' (PDF)':''}</button>`:`<span class="est-chip media">Falta: ${escapeHtml(l)}</span>`; }).join('');
 }
 function trBadge(e){ const cls=e==='Aprobado'?'ok':e==='En revisión'?'menor':'media'; return `<span class="est-chip ${cls}">${escapeHtml(e||'Pendiente')}</span>`; }
 function trPintarLista(){
@@ -6478,25 +6486,60 @@ function trPintarEtapa(){
   b.innerHTML=`<div class="mh-add" style="margin-top:0"><span style="font-weight:700">Etapa actual:</span> ${trBadge(et)}</div><div class="tr-stage">${TR_ETAPAS.map(e=>`<button type="button" class="btn ${e===et?'':'secondary'}" data-tretapa2="${e}">${e==='Pendiente'?'Pendiente':e==='En revisión'?'En revisión':'Aprobado'}</button>`).join('')}</div>${h.length?`<table class="mh-tbl" style="margin-top:8px"><thead><tr><th>Fecha</th><th>Etapa</th><th>Registró</th></tr></thead><tbody>${h.map(x=>`<tr><td>${escapeHtml(mhFecha(String(x.fecha||'').slice(0,10)))}</td><td>${escapeHtml(x.etapa)}</td><td>${escapeHtml(x.por||'')}</td></tr>`).join('')}</tbody></table>`:''}`;
   b.querySelectorAll('[data-tretapa2]').forEach(x=>x.onclick=()=>trEtapa(c.id,x.dataset.tretapa2));
 }
+const TR_LIBS={mammoth:'https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js',XLSX:'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',html2pdf:'https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.2/dist/html2pdf.bundle.min.js'};
+function trLib(n){ return new Promise((ok,no)=>{ if(window[n]) return ok(); const s=document.createElement('script'); s.src=(window.TR_LIB_URLS&&window.TR_LIB_URLS[n])||TR_LIBS[n]; s.onload=()=>window[n]?ok():no(new Error('lib '+n)); s.onerror=()=>no(new Error('No se pudo cargar '+n)); document.head.appendChild(s); }); }
+async function trAPdf(blob,nombre){
+  const ext=(nombre.split('.').pop()||'').toLowerCase(); await trLib('html2pdf'); const ab=await blob.arrayBuffer();
+  const wrap=document.createElement('div'); wrap.style.cssText='position:fixed;left:-10000px;top:0'; const box=document.createElement('div'); box.style.cssText='background:#fff;color:#000;font:13px/1.45 Arial,sans-serif'; wrap.appendChild(box);
+  let orient='portrait';
+  if(ext==='docx'){ await trLib('mammoth'); const r=await window.mammoth.convertToHtml({arrayBuffer:ab}); box.style.width='700px'; box.innerHTML='<style>img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid #999;padding:3px 6px}p{margin:0 0 8px}</style>'+r.value; }
+  else{ await trLib('XLSX'); const wb=window.XLSX.read(ab,{type:'array'}); box.style.width='720px';
+    box.innerHTML='<style>table{border-collapse:collapse;margin:0 0 18px}td,th{border:1px solid #999;padding:3px 6px;font-size:11px}h3{margin:6px 0}</style>'+wb.SheetNames.map(n=>'<h3>'+escapeHtml(n)+'</h3>'+window.XLSX.utils.sheet_to_html(wb.Sheets[n],{header:'',footer:''}).replace(/<\/?(html|head|body)[^>]*>/gi,'')).join(''); }
+  document.body.appendChild(wrap);
+  try{ return await window.html2pdf().set({margin:12,image:{type:'jpeg',quality:.95},html2canvas:{scale:2,useCORS:true},jsPDF:{unit:'mm',format:'a4',orientation:orient},pagebreak:{mode:['css','legacy']}}).from(box).outputPdf('blob'); }
+  finally{ wrap.remove(); }
+}
 async function trEtapa(id,et){
-  const col=binCol('traspasos'), c=TR.list.find(x=>x.id===id); if(!col||!c||!trPuede()||(c.etapa||'Pendiente')===et) return;
+  const col=binCol('traspasos'), c=TR.list.find(x=>x.id===id); if(!col||!c||!trPuede()||(c.etapa||'Pendiente')===et||TR.busy) return;
   if(et==='Aprobado'){ const falta=TR_DOCS.filter(([k])=>!(c.archivos&&c.archivos[k])).map(x=>x[1]); if(falta.length&&!confirm('Faltan documentos: '+falta.join(', ')+'.\n¿Aprobar de todos modos?')) return; }
   const iso=new Date().toISOString(), hist=(c.historial||[]).concat({etapa:et,fecha:iso,por:(CUR&&CUR.name)||''});
-  try{ await col.doc('t_'+id).update({etapa:et,etapaFecha:iso,historial:hist}); showToast('Etapa: '+et); }
-  catch(e){ console.error(e); showToast('No se pudo cambiar la etapa'); }
+  const upd={etapa:et,etapaFecha:iso,historial:hist}, viejos=[], nuevos=[];
+  TR.busy=true;
+  try{
+    if(et==='Aprobado'){
+      const conv=Object.entries(c.archivos||{}).filter(([k,a])=>trEditable(a));
+      if(conv.length) showToast('Convirtiendo a PDF…');
+      for(const [k,a] of conv){
+        const pdf=await trAPdf(await binBlob('traspasos',a),a.archivo);
+        const nombre=a.archivo.replace(/\.[^.]+$/,'')+'.pdf', file=new File([pdf],nombre,{type:'application/pdf'});
+        const fid=trId(), n=await binSubir('traspasos',fid,file); nuevos.push([fid,n]); viejos.push([a.fid,a.n]);
+        upd['archivos.'+k]=Object.assign({},a,{fid,n,archivo:nombre,size:file.size,convertido:true,origen:a.archivo,fechaConv:iso});
+      }
+    }
+    await col.doc('t_'+id).update(upd);
+    for(const [f,n] of viejos) await binPartes('traspasos',f,n);
+    showToast('Etapa: '+et+(viejos.length?' · '+viejos.length+' documento(s) convertidos a PDF':''));
+  }catch(e){ console.error(e); for(const [f,n] of nuevos){ try{ await binPartes('traspasos',f,n); }catch(_){} } showToast(e&&e.code==='permission-denied'?'Sin permiso: publique las reglas de Firestore':'No se pudo convertir a PDF; la etapa no cambió'); }
+  TR.busy=false;
 }
+const TR_ACEPTA='.pdf,.docx,.xlsx,.xls,.png,.jpg,.jpeg,application/pdf,image/*';
+const TR_EXT=/\.(pdf|docx|xlsx|xls|png|jpe?g)$/i;
+function trEditable(a){ return !!a&&/\.(docx|xlsx|xls)$/i.test(a.archivo||''); }
 function trPintarDocs(){
   const b=document.getElementById('trDocs'); if(!b) return; const c=TR.list.find(x=>x.id===TR.sel); if(!c) return;
-  b.innerHTML=TR_DOCS.map(([k,l])=>{ const a=c.archivos&&c.archivos[k];
-    return `<div class="tr-doc"><div style="flex:1;min-width:200px"><b>${l}</b><br>${a?`<small>${escapeHtml(a.archivo)} · ${binSize(a.size)} · subido el ${escapeHtml(mhFecha(String(a.fecha||'').slice(0,10)))} por ${escapeHtml(a.por||'')}<br>Atado a: <b>${escapeHtml(a.titular||'')}</b> → ${escapeHtml(a.congregacion||'')}</small>`:'<small class="hint">Sin archivo</small>'}</div>${a?`<button type="button" class="small-btn" data-ro-ok data-trv="${k}">Ver</button>`:''}<input type="file" id="trF_${k}" accept="application/pdf,.pdf,image/*" style="max-width:230px"><button type="button" class="btn secondary" data-trsub="${k}">${a?'Reemplazar':'Subir'}</button>${a?`<button type="button" class="small-btn danger" data-trquitar="${k}">Quitar</button>`:''}</div>`; }).join('');
+  const apr=c.etapa==='Aprobado';
+  b.innerHTML=(apr?'<div class="hint" style="margin-bottom:8px">✔ Traspaso aprobado: los documentos de Word o Excel se convirtieron a PDF y quedaron bloqueados. Para volver a editarlos, cambie la etapa a «En revisión».</div>':'<div class="hint" style="margin-bottom:8px">Mientras el traspaso no esté aprobado puede subir Word (.docx) o Excel (.xlsx), descargarlos, corregirlos y volver a subirlos. Al pulsar <b>Aprobado</b> se convierten a PDF.</div>')+TR_DOCS.map(([k,l])=>{ const a=c.archivos&&c.archivos[k];
+    return `<div class="tr-doc"><div style="flex:1;min-width:200px"><b>${l}</b>${a&&a.convertido?' <span class="est-chip ok">PDF aprobado</span>':trEditable(a)?' <span class="est-chip media">Editable</span>':''}<br>${a?`<small>${escapeHtml(a.archivo)} · ${binSize(a.size)} · subido el ${escapeHtml(mhFecha(String(a.fecha||'').slice(0,10)))} por ${escapeHtml(a.por||'')}<br>Atado a: <b>${escapeHtml(a.titular||'')}</b> → ${escapeHtml(a.congregacion||'')}</small>`:'<small class="hint">Sin archivo</small>'}</div>${a?`<button type="button" class="small-btn" data-ro-ok data-trv="${k}">${/pdf|image/.test(binMime(a.archivo))?'Ver':'Descargar'}</button>`:''}${a&&/pdf|image/.test(binMime(a.archivo))?`<button type="button" class="small-btn" data-ro-ok data-trdl="${k}">Descargar</button>`:''}${apr?'':`<input type="file" id="trF_${k}" accept="${TR_ACEPTA}" style="max-width:230px"><button type="button" class="btn secondary" data-trsub="${k}">${a?'Reemplazar':'Subir'}</button>${a?`<button type="button" class="small-btn danger" data-trquitar="${k}">Quitar</button>`:''}`}</div>`; }).join('');
   b.querySelectorAll('[data-trv]').forEach(x=>x.onclick=()=>trVer(c.id,x.dataset.trv));
+  b.querySelectorAll('[data-trdl]').forEach(x=>x.onclick=()=>trVer(c.id,x.dataset.trdl,true));
   b.querySelectorAll('[data-trsub]').forEach(x=>x.onclick=()=>trSubirDoc(x.dataset.trsub));
   b.querySelectorAll('[data-trquitar]').forEach(x=>x.onclick=()=>trQuitarDoc(x.dataset.trquitar));
 }
 async function trSubirDoc(k){
   const col=binCol('traspasos'), c=TR.list.find(x=>x.id===TR.sel); if(!col||!c||!trPuede()||TR.busy) return;
   const inp=document.getElementById('trF_'+k), f=inp&&inp.files[0]; if(!f){ showToast('Seleccione un archivo'); return; }
-  if(!/\.(pdf|png|jpe?g)$/i.test(f.name)&&!/^(application\/pdf|image\/)/.test(f.type)){ showToast('Suba un PDF o una imagen'); return; }
+  if(c.etapa==='Aprobado'){ showToast('El traspaso está aprobado: vuelva a «En revisión» para editar'); return; }
+  if(!TR_EXT.test(f.name)){ showToast('Suba un Word (.docx), Excel (.xlsx), PDF o imagen'); return; }
   if(f.size>BIN_MAX){ showToast('El archivo supera los 5 MB'); return; }
   TR.busy=true; showToast('Subiendo…');
   const fid=trId(), prev=c.archivos&&c.archivos[k];
@@ -6514,16 +6557,84 @@ async function trQuitarDoc(k){
   try{ await col.doc('t_'+c.id).update({['archivos.'+k]:firebase.firestore.FieldValue.delete()}); await binPartes('traspasos',a.fid,a.n); showToast('Documento quitado'); }
   catch(e){ console.error(e); showToast('No se pudo quitar el documento'); }
 }
-async function trVer(id,k){
+async function trVer(id,k,forzarDescarga){
   const c=TR.list.find(x=>x.id===id), a=c&&c.archivos&&c.archivos[k]; if(!a) return;
   showToast('Abriendo documento…');
-  try{ const blob=await binBlob('traspasos',a); binAbrir((TR_DOCS.find(x=>x[0]===k)||[])[1]+' · '+trTitular(c)+' → '+(c.congregacion||''),blob,a.archivo,true); }
+  try{ const blob=await binBlob('traspasos',a); const tit=(TR_DOCS.find(x=>x[0]===k)||[])[1]+' · '+trTitular(c)+' → '+(c.congregacion||'');
+    if(forzarDescarga||!/pdf|image/.test(blob.type)) binDescargar(blob,a.archivo); else binAbrir(tit,blob,a.archivo,true); }
   catch(e){ console.error(e); showToast('No se pudo abrir el documento'); }
 }
 function trEliminar(id){
   const c=TR.list.find(x=>x.id===id); if(!c||!trPuede()) return;
   if(!confirm('¿Eliminar el traspaso de '+trTitular(c)+' y todos sus documentos? No se puede deshacer.')) return;
   (async()=>{ const col=binCol('traspasos'); try{ for(const k of Object.keys(c.archivos||{})){ await binPartes('traspasos',c.archivos[k].fid,c.archivos[k].n); } await col.doc('t_'+id).delete(); TR.sel=null; showToast('Traspaso eliminado'); trForm(); }catch(e){ console.error(e); showToast('No se pudo eliminar'); } })();
+}
+/* ---------- Repositorio de nombramientos ---------- */
+const NR_CARGOS=['Anciano','Siervo ministerial','Precursor regular','Precursor auxiliar','Superintendente de grupo','Otro'];
+function nrRender(body,actions){
+  actions.innerHTML=`<input id="nrBuscar" class="top-search" placeholder="Buscar nombre, cargo o congregación..." value="${escapeAttr(TR.nq)}"><button class="btn" id="nrNuevo" type="button">+ Nuevo nombramiento</button>`;
+  document.getElementById('nrBuscar').oninput=e=>{ TR.nq=e.target.value; nrPintarLista(); };
+  document.getElementById('nrNuevo').onclick=()=>{ TR.nsel='nuevo'; nrForm(); const f=document.getElementById('nrForm'); if(f) f.scrollIntoView({behavior:'smooth'}); };
+  body.innerHTML='<div id="nrForm"></div><div id="nrLista"></div>'; nrPintarLista(); nrForm();
+}
+function nrPintarLista(){
+  const box=document.getElementById('nrLista'); if(!box) return;
+  const est=trEstado(); if(est){ box.innerHTML=est; return; }
+  const q=ctNorm(TR.nq), lista=TR.nom.filter(n=>!q||ctNorm((n.nombre||'')+' '+(n.cargo||'')+' '+(n.congregacion||'')).includes(q)).sort((a,b)=>String(b.fecha||b.creado||'').localeCompare(String(a.fecha||a.creado||'')));
+  box.innerHTML=`<div class="card"><h2>Repositorio de nombramientos<small>${lista.length} de ${TR.nom.length}</small></h2><div class="publisher-data-scroll"><table class="publisher-data-table"><thead><tr><th>Nombre</th><th>Cargo / nombramiento</th><th>Congregación</th><th>Fecha</th><th>Archivo</th><th></th></tr></thead><tbody>${lista.map(n=>`<tr><td class="l"><strong>${escapeHtml(n.nombre||'')}</strong></td><td>${escapeHtml(n.cargo||'')}</td><td>${escapeHtml(n.congregacion||'')}</td><td>${n.fecha?escapeHtml(mhFecha(n.fecha)):''}</td><td class="l">${n.archivo?`<button type="button" class="est-chip ok" data-ro-ok data-nrver="${escapeAttr(n.id)}">✓ ${escapeHtml(n.archivo.archivo)}</button>`:'<span class="est-chip media">Sin archivo</span>'}</td><td><button type="button" class="small-btn" data-ro-ok data-nredit="${escapeAttr(n.id)}">Abrir</button></td></tr>`).join('')||'<tr><td colspan="6"><div class="empty">No hay nombramientos registrados.</div></td></tr>'}</tbody></table></div></div>`;
+  box.querySelectorAll('[data-nredit]').forEach(b=>b.onclick=()=>{ TR.nsel=b.dataset.nredit; nrForm(); const f=document.getElementById('nrForm'); if(f) f.scrollIntoView({behavior:'smooth'}); });
+  box.querySelectorAll('[data-nrver]').forEach(b=>b.onclick=()=>nrVer(b.dataset.nrver));
+}
+function nrForm(){
+  const box=document.getElementById('nrForm'); if(!box) return;
+  if(!TR.nsel){ box.innerHTML=''; return; }
+  const nuevo=TR.nsel==='nuevo', n=nuevo?{}:TR.nom.find(x=>x.id===TR.nsel); if(!n){ TR.nsel=null; box.innerHTML=''; return; }
+  box.innerHTML=`<div class="card"><h2>${nuevo?'Nuevo nombramiento':escapeHtml(n.nombre||'')}<small>Guarde los datos y luego suba el archivo (Word, Excel, PDF o imagen)</small></h2>
+  <div class="grid3"><div class="field"><label>Nombre del publicador *</label><input id="nrNom" maxlength="120" value="${escapeAttr(n.nombre||'')}"></div><div class="field"><label>Nombramiento *</label><select id="nrCargo">${NR_CARGOS.map(c=>`<option ${n.cargo===c?'selected':''}>${c}</option>`).join('')}</select></div><div class="field"><label>Congregación *</label><input id="nrCong" maxlength="120" value="${escapeAttr(n.congregacion||'')}"></div><div class="field"><label>Fecha del nombramiento</label><input type="date" id="nrFecha" value="${escapeAttr(n.fecha||'')}"></div></div>
+  <div class="field"><label>Observaciones</label><textarea id="nrObs" maxlength="500" rows="2">${escapeHtml(n.obs||'')}</textarea></div>
+  <div class="actions"><button class="btn secondary" id="nrCancel" type="button">Cerrar</button>${nuevo?'':'<button class="btn danger" id="nrDel" type="button">Eliminar</button>'}<button class="btn" id="nrSave" type="button">${nuevo?'Guardar':'Guardar cambios'}</button></div>
+  ${nuevo?'':'<h3 class="est-h">Archivo del nombramiento</h3><div id="nrArch"></div>'}</div>`;
+  const g=id=>document.getElementById(id);
+  g('nrCancel').onclick=()=>{ TR.nsel=null; nrForm(); }; g('nrSave').onclick=nrGuardar; if(g('nrDel')) g('nrDel').onclick=()=>nrEliminar(n.id);
+  if(!nuevo) nrPintarArchivo();
+}
+async function nrGuardar(){
+  if(TR.busy) return; const col=binCol('traspasos'); if(!col){ showToast('Sin conexión con Firebase'); return; }
+  const v=id=>document.getElementById(id).value.trim(), nombre=v('nrNom'), cong=v('nrCong');
+  if(!nombre||!cong){ showToast('Escriba el nombre y la congregación'); return; }
+  const nuevo=TR.nsel==='nuevo', iso=new Date().toISOString(), por=(CUR&&CUR.name)||'', prev=nuevo?null:TR.nom.find(x=>x.id===TR.nsel); if(!nuevo&&!prev) return;
+  const rec=Object.assign({},prev||{kind:'nombramiento',id:trId(),creado:iso,creadoPor:por},{nombre,cargo:v('nrCargo'),congregacion:cong,fecha:v('nrFecha'),obs:v('nrObs'),actualizado:iso,actualizadoPor:por});
+  if(rec.archivo){ rec.archivo=Object.assign({},rec.archivo,{titular:nombre,congregacion:cong}); }
+  TR.busy=true;
+  try{ await col.doc('n_'+rec.id).set(rec); const ix=TR.nom.findIndex(x=>x.id===rec.id); if(ix>=0)TR.nom[ix]=rec; else TR.nom.push(rec); TR.nsel=rec.id; showToast(nuevo?'Nombramiento creado: ahora suba el archivo':'Cambios guardados'); }
+  catch(e){ console.error(e); showToast(e&&e.code==='permission-denied'?'Sin permiso: publique las reglas de Firestore actualizadas':'No se pudo guardar'); }
+  TR.busy=false; nrPintarLista(); nrForm();
+}
+function nrPintarArchivo(){
+  const b=document.getElementById('nrArch'); if(!b) return; const n=TR.nom.find(x=>x.id===TR.nsel); if(!n) return; const a=n.archivo;
+  b.innerHTML=`<div class="tr-doc"><div style="flex:1;min-width:200px"><b>${a?escapeHtml(a.archivo):'Sin archivo'}</b><br>${a?`<small>${binSize(a.size)} · subido el ${escapeHtml(mhFecha(String(a.fecha||'').slice(0,10)))} por ${escapeHtml(a.por||'')}<br>Atado a: <b>${escapeHtml(n.nombre||'')}</b> → ${escapeHtml(n.congregacion||'')}</small>`:'<small class="hint">Word, Excel, PDF o imagen (máx. 5 MB)</small>'}</div>${a?`<button type="button" class="small-btn" data-ro-ok id="nrV">${/pdf|image/.test(binMime(a.archivo))?'Ver':'Descargar'}</button>`:''}<input type="file" id="nrF" accept="${TR_ACEPTA}" style="max-width:230px"><button type="button" class="btn secondary" id="nrS">${a?'Reemplazar':'Subir'}</button>${a?'<button type="button" class="small-btn danger" id="nrQ">Quitar</button>':''}</div>`;
+  const g=id=>document.getElementById(id); if(g('nrV')) g('nrV').onclick=()=>nrVer(n.id); g('nrS').onclick=nrSubir; if(g('nrQ')) g('nrQ').onclick=nrQuitar;
+}
+async function nrSubir(){
+  const col=binCol('traspasos'), n=TR.nom.find(x=>x.id===TR.nsel); if(!col||!n||!trPuede()||TR.busy) return;
+  const f=document.getElementById('nrF').files[0]; if(!f){ showToast('Seleccione un archivo'); return; }
+  if(!TR_EXT.test(f.name)){ showToast('Suba un Word (.docx), Excel (.xlsx), PDF o imagen'); return; } if(f.size>BIN_MAX){ showToast('El archivo supera los 5 MB'); return; }
+  TR.busy=true; showToast('Subiendo…'); const fid=trId(), prev=n.archivo;
+  try{ const nn=await binSubir('traspasos',fid,f); await col.doc('n_'+n.id).update({archivo:{fid,n:nn,archivo:f.name,size:f.size,fecha:new Date().toISOString(),por:(CUR&&CUR.name)||'',congregacion:n.congregacion||'',titular:n.nombre||''}}); if(prev) await binPartes('traspasos',prev.fid,prev.n); showToast('Archivo guardado'); }
+  catch(e){ console.error(e); showToast('No se pudo subir el archivo'); }
+  TR.busy=false;
+}
+async function nrQuitar(){
+  const col=binCol('traspasos'), n=TR.nom.find(x=>x.id===TR.nsel), a=n&&n.archivo; if(!col||!a||!trPuede()) return; if(!confirm('¿Quitar «'+a.archivo+'»?')) return;
+  try{ await col.doc('n_'+n.id).update({archivo:firebase.firestore.FieldValue.delete()}); await binPartes('traspasos',a.fid,a.n); showToast('Archivo quitado'); }catch(e){ console.error(e); showToast('No se pudo quitar'); }
+}
+async function nrVer(id){
+  const n=TR.nom.find(x=>x.id===id), a=n&&n.archivo; if(!a) return;
+  try{ const blob=await binBlob('traspasos',a); if(!/pdf|image/.test(blob.type)) binDescargar(blob,a.archivo); else binAbrir('Nombramiento · '+n.nombre+' → '+n.congregacion,blob,a.archivo,true); }catch(e){ console.error(e); showToast('No se pudo abrir el archivo'); }
+}
+function nrEliminar(id){
+  const n=TR.nom.find(x=>x.id===id); if(!n||!trPuede()) return; if(!confirm('¿Eliminar el nombramiento de '+n.nombre+'?')) return;
+  (async()=>{ try{ if(n.archivo) await binPartes('traspasos',n.archivo.fid,n.archivo.n); await binCol('traspasos').doc('n_'+id).delete(); TR.nsel=null; showToast('Nombramiento eliminado'); nrForm(); }catch(e){ console.error(e); showToast('No se pudo eliminar'); } })();
 }
 
 /* ===== CONFORMACIÓN DE GRUPOS · ARREGLOS DE PREDICACIÓN · MAPAS POR GRUPO ===== */
