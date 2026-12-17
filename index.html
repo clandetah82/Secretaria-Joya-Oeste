@@ -6530,7 +6530,7 @@ function trPintarDocs(){
   const b=document.getElementById('trDocs'); if(!b) return; const c=TR.list.find(x=>x.id===TR.sel); if(!c) return;
   const apr=c.etapa==='Aprobado';
   b.innerHTML=(apr?'<div class="hint" style="margin-bottom:8px">✔ Traspaso aprobado: los documentos de Word o Excel se convirtieron a PDF y quedaron bloqueados. Para volver a editarlos, cambie la etapa a «En revisión».</div>':'<div class="hint" style="margin-bottom:8px">Mientras el traspaso no esté aprobado puede subir Word (.docx) o Excel (.xlsx), descargarlos, corregirlos y volver a subirlos. Al pulsar <b>Aprobado</b> se convierten a PDF.</div>')+TR_DOCS.map(([k,l])=>{ const a=c.archivos&&c.archivos[k];
-    return `<div class="tr-doc"><div style="flex:1;min-width:200px"><b>${l}</b>${TR_OPC[k]?' <small class="hint">(opcional)</small>':''}${a&&a.convertido?' <span class="est-chip ok">PDF aprobado</span>':trEditable(a)?' <span class="est-chip media">Editable</span>':''}<br>${a?`<small>${escapeHtml(a.archivo)} · ${binSize(a.size)} · subido el ${escapeHtml(mhFecha(String(a.fecha||'').slice(0,10)))} por ${escapeHtml(a.por||'')}<br>Atado a: <b>${escapeHtml(a.titular||'')}</b> → ${escapeHtml(a.congregacion||'')}</small>`:'<small class="hint">Sin archivo</small>'}</div>${a?`<button type="button" class="small-btn" data-ro-ok data-trv="${k}">${/pdf|image/.test(binMime(a.archivo))?'Ver':'Descargar'}</button>`:''}${a&&/pdf|image/.test(binMime(a.archivo))?`<button type="button" class="small-btn" data-ro-ok data-trdl="${k}">Descargar</button>`:''}${apr?'':`<input type="file" id="trF_${k}" accept="${TR_ACEPTA}" style="max-width:230px"><button type="button" class="btn secondary" data-trsub="${k}">${a?'Reemplazar':'Subir'}</button>${a?`<button type="button" class="small-btn danger" data-trquitar="${k}">Quitar</button>`:''}`}</div>`; }).join('');
+    return `<div class="tr-doc"><div style="flex:1;min-width:200px"><b>${l}</b>${TR_OPC[k]?' <small class="hint">(opcional)</small>':''}${a&&a.convertido?' <span class="est-chip ok">PDF aprobado</span>':trEditable(a)?' <span class="est-chip media">Editable</span>':''}<br>${a?`<small>${escapeHtml(a.archivo)} · ${binSize(a.size)} · subido el ${escapeHtml(mhFecha(String(a.fecha||'').slice(0,10)))} por ${escapeHtml(a.por||'')}<br>Atado a: <b>${escapeHtml(a.titular||'')}</b> → ${escapeHtml(a.congregacion||'')}</small>`:'<small class="hint">Sin archivo</small>'}</div>${a?`<button type="button" class="small-btn" data-ro-ok data-trv="${k}">Ver</button><button type="button" class="small-btn" data-ro-ok data-trdl="${k}">Descargar</button>`:''}${apr?'':`<input type="file" id="trF_${k}" accept="${TR_ACEPTA}" style="max-width:230px"><button type="button" class="btn secondary" data-trsub="${k}">${a?'Reemplazar':'Subir'}</button>${a?`<button type="button" class="small-btn danger" data-trquitar="${k}">Quitar</button>`:''}`}</div>`; }).join('');
   b.querySelectorAll('[data-trv]').forEach(x=>x.onclick=()=>trVer(c.id,x.dataset.trv));
   b.querySelectorAll('[data-trdl]').forEach(x=>x.onclick=()=>trVer(c.id,x.dataset.trdl,true));
   b.querySelectorAll('[data-trsub]').forEach(x=>x.onclick=()=>trSubirDoc(x.dataset.trsub));
@@ -6558,11 +6558,33 @@ async function trQuitarDoc(k){
   try{ await col.doc('t_'+c.id).update({['archivos.'+k]:firebase.firestore.FieldValue.delete()}); await binPartes('traspasos',a.fid,a.n); showToast('Documento quitado'); }
   catch(e){ console.error(e); showToast('No se pudo quitar el documento'); }
 }
+/* Vista previa de Word / Excel dentro de la app (solo lectura, en un marco aislado sin scripts) */
+const TR_OFICINA=/\.(docx|xlsx|xls)$/i;
+async function trAHtml(blob,nombre){
+  const ext=(nombre.split('.').pop()||'').toLowerCase(), ab=await blob.arrayBuffer();
+  const css='body{font:14px/1.5 Arial,sans-serif;color:#222;margin:0;padding:26px 34px;background:#fff}img{max-width:100%}table{border-collapse:collapse;margin:0 0 18px}td,th{border:1px solid #bbb;padding:4px 8px;vertical-align:top}th{background:#f1f4f9}h3.hoja{margin:18px 0 6px;font-size:15px;color:#2b4a7a}p{margin:0 0 9px}';
+  let cuerpo='';
+  if(ext==='docx'){ await trLib('mammoth'); cuerpo=(await window.mammoth.convertToHtml({arrayBuffer:ab})).value||'<p><i>(Documento vacío)</i></p>'; }
+  else{ await trLib('XLSX'); const wb=window.XLSX.read(ab,{type:'array'}); cuerpo=wb.SheetNames.map(n=>(wb.SheetNames.length>1?'<h3 class="hoja">'+escapeHtml(n)+'</h3>':'')+window.XLSX.utils.sheet_to_html(wb.Sheets[n],{header:'',footer:''}).replace(/<\/?(html|head|body)[^>]*>/gi,'')).join(''); }
+  return '<!doctype html><html><head><meta charset="utf-8"><style>'+css+'</style></head><body>'+cuerpo+'</body></html>';
+}
+async function trPrevia(titulo,blob,archivo){
+  const html=await trAHtml(blob,archivo), url=URL.createObjectURL(blob), ov=document.createElement('div'); ov.className='carta-viewer';
+  ov.innerHTML=`<div class="cv-box"><div class="cv-head"><strong>${escapeHtml(titulo||'')}</strong><span><a class="btn secondary" href="${url}" download="${escapeAttr(archivo||'archivo')}">Descargar original</a> <button class="btn" data-ro-ok id="cvClose">Cerrar</button></span></div><iframe sandbox="" title="Vista previa" style="background:#fff"></iframe><div class="hint" style="padding:6px 18px">Vista previa de solo lectura: puede diferir del diseño original de Word/Excel.</div></div>`;
+  ov.querySelector('iframe').srcdoc=html; document.body.appendChild(ov);
+  const close=()=>{ ov.remove(); URL.revokeObjectURL(url); }; ov.querySelector('#cvClose').onclick=close; ov.addEventListener('click',e=>{ if(e.target===ov) close(); });
+}
+async function trMostrar(titulo,blob,archivo,descargar){
+  if(descargar){ binDescargar(blob,archivo); return; }
+  if(/pdf|image/.test(blob.type)) binAbrir(titulo,blob,archivo,true);
+  else if(TR_OFICINA.test(archivo)){ try{ await trPrevia(titulo,blob,archivo); }catch(e){ console.error(e); showToast('No se pudo mostrar la vista previa; se descarga el archivo'); binDescargar(blob,archivo); } }
+  else binDescargar(blob,archivo);
+}
 async function trVer(id,k,forzarDescarga){
   const c=TR.list.find(x=>x.id===id), a=c&&c.archivos&&c.archivos[k]; if(!a) return;
   showToast('Abriendo documento…');
   try{ const blob=await binBlob('traspasos',a); const tit=(TR_DOCS.find(x=>x[0]===k)||[])[1]+' · '+trTitular(c)+' → '+(c.congregacion||'');
-    if(forzarDescarga||!/pdf|image/.test(blob.type)) binDescargar(blob,a.archivo); else binAbrir(tit,blob,a.archivo,true); }
+    await trMostrar(tit,blob,a.archivo,forzarDescarga); }
   catch(e){ console.error(e); showToast('No se pudo abrir el documento'); }
 }
 function trEliminar(id){
@@ -6613,8 +6635,8 @@ async function nrGuardar(){
 }
 function nrPintarArchivo(){
   const b=document.getElementById('nrArch'); if(!b) return; const n=TR.nom.find(x=>x.id===TR.nsel); if(!n) return; const a=n.archivo;
-  b.innerHTML=`<div class="tr-doc"><div style="flex:1;min-width:200px"><b>${a?escapeHtml(a.archivo):'Sin archivo'}</b><br>${a?`<small>${binSize(a.size)} · subido el ${escapeHtml(mhFecha(String(a.fecha||'').slice(0,10)))} por ${escapeHtml(a.por||'')}<br>Atado a: <b>${escapeHtml(n.nombre||'')}</b> → ${escapeHtml(n.congregacion||'')}</small>`:'<small class="hint">Word, Excel, PDF o imagen (máx. 5 MB)</small>'}</div>${a?`<button type="button" class="small-btn" data-ro-ok id="nrV">${/pdf|image/.test(binMime(a.archivo))?'Ver':'Descargar'}</button>`:''}<input type="file" id="nrF" accept="${TR_ACEPTA}" style="max-width:230px"><button type="button" class="btn secondary" id="nrS">${a?'Reemplazar':'Subir'}</button>${a?'<button type="button" class="small-btn danger" id="nrQ">Quitar</button>':''}</div>`;
-  const g=id=>document.getElementById(id); if(g('nrV')) g('nrV').onclick=()=>nrVer(n.id); g('nrS').onclick=nrSubir; if(g('nrQ')) g('nrQ').onclick=nrQuitar;
+  b.innerHTML=`<div class="tr-doc"><div style="flex:1;min-width:200px"><b>${a?escapeHtml(a.archivo):'Sin archivo'}</b><br>${a?`<small>${binSize(a.size)} · subido el ${escapeHtml(mhFecha(String(a.fecha||'').slice(0,10)))} por ${escapeHtml(a.por||'')}<br>Atado a: <b>${escapeHtml(n.nombre||'')}</b> → ${escapeHtml(n.congregacion||'')}</small>`:'<small class="hint">Word, Excel, PDF o imagen (máx. 5 MB)</small>'}</div>${a?`<button type="button" class="small-btn" data-ro-ok id="nrV">Ver</button><button type="button" class="small-btn" data-ro-ok id="nrD">Descargar</button>`:''}<input type="file" id="nrF" accept="${TR_ACEPTA}" style="max-width:230px"><button type="button" class="btn secondary" id="nrS">${a?'Reemplazar':'Subir'}</button>${a?'<button type="button" class="small-btn danger" id="nrQ">Quitar</button>':''}</div>`;
+  const g=id=>document.getElementById(id); if(g('nrV')) g('nrV').onclick=()=>nrVer(n.id); if(g('nrD')) g('nrD').onclick=()=>nrVer(n.id,true); g('nrS').onclick=nrSubir; if(g('nrQ')) g('nrQ').onclick=nrQuitar;
 }
 async function nrSubir(){
   const col=binCol('traspasos'), n=TR.nom.find(x=>x.id===TR.nsel); if(!col||!n||!trPuede()||TR.busy) return;
@@ -6629,9 +6651,9 @@ async function nrQuitar(){
   const col=binCol('traspasos'), n=TR.nom.find(x=>x.id===TR.nsel), a=n&&n.archivo; if(!col||!a||!trPuede()) return; if(!confirm('¿Quitar «'+a.archivo+'»?')) return;
   try{ await col.doc('n_'+n.id).update({archivo:firebase.firestore.FieldValue.delete()}); await binPartes('traspasos',a.fid,a.n); showToast('Archivo quitado'); }catch(e){ console.error(e); showToast('No se pudo quitar'); }
 }
-async function nrVer(id){
+async function nrVer(id,desc){
   const n=TR.nom.find(x=>x.id===id), a=n&&n.archivo; if(!a) return;
-  try{ const blob=await binBlob('traspasos',a); if(!/pdf|image/.test(blob.type)) binDescargar(blob,a.archivo); else binAbrir('Nombramiento · '+n.nombre+' → '+n.congregacion,blob,a.archivo,true); }catch(e){ console.error(e); showToast('No se pudo abrir el archivo'); }
+  try{ const blob=await binBlob('traspasos',a); await trMostrar('Nombramiento · '+n.nombre+' → '+n.congregacion,blob,a.archivo,desc); }catch(e){ console.error(e); showToast('No se pudo abrir el archivo'); }
 }
 function nrEliminar(id){
   const n=TR.nom.find(x=>x.id===id); if(!n||!trPuede()) return; if(!confirm('¿Eliminar el nombramiento de '+n.nombre+'?')) return;
